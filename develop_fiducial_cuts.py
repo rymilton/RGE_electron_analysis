@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as colors
 import mplhep as hep
 from scipy.optimize import curve_fit
+
 hep.style.use("CMS")
 from scipy.special import erf
 
@@ -24,21 +25,28 @@ REGION_EDGE_BINS = {
 SECTORS = range(1, 7)
 REGIONS = range(1, 4)
 
+
 def gaus(x, a, mu, sigma_squared):
     return a * np.exp(-((x - mu) ** 2) / (2 * sigma_squared))
 
+
 def constant_fit(x, a):
     return a
+
+
 def trinomial_fit(x, a, b, c, d):
-    return a*x**3 + b*x**2 + c*x + d
+    return a * x**3 + b * x**2 + c * x + d
+
+
 def region1_fit(theta, a, b, theta0, w):
     return a + b * erf((theta - theta0) / w)
+
 
 def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--input_directory",
-        default="/volatile/clas12/rmilton/rge_datasets/pass1/torus-1/C_D2/020030/tuples/",
+        default="/volatile/clas12/rmilton/rge_datasets/pass1_withfmt/torus-1/C_D2/020150/ntuples/",
         help="Directory containing ROOT files after skimming events with no trigger electron",
         type=str,
     )
@@ -99,7 +107,7 @@ def compute_histograms(input_file):
                 "DC_region3_y",
                 "DC_region3_z",
                 "sector",
-                "status"
+                "status",
             ]
         )
 
@@ -121,11 +129,15 @@ def compute_histograms(input_file):
         sector_electrons = electrons[sector_mask]
         file_histograms[sector] = {}
         for region_num in REGIONS:
-            hit_DC_mask = (sector_electrons[f"DC_region{region_num}_edge"] > -9999)
+            hit_DC_mask = sector_electrons[f"DC_region{region_num}_edge"] > -9999
             hit_DC_electrons = sector_electrons[hit_DC_mask]
 
-            theta_vals = np.asarray(ak.flatten(hit_DC_electrons[f"DC_region{region_num}_theta"]))
-            edge_vals = np.asarray(ak.flatten(hit_DC_electrons[f"DC_region{region_num}_edge"]))
+            theta_vals = np.asarray(
+                ak.flatten(hit_DC_electrons[f"DC_region{region_num}_theta"])
+            )
+            edge_vals = np.asarray(
+                ak.flatten(hit_DC_electrons[f"DC_region{region_num}_edge"])
+            )
 
             counts, _, _ = np.histogram2d(
                 theta_vals,
@@ -149,7 +161,13 @@ def make_empty_accumulator():
     }
 
 
-def plot_histograms(accumulated, output_directory, fitted_gaussian_values = None, fit_values=None, title=None):
+def plot_histograms(
+    accumulated,
+    output_directory,
+    fitted_gaussian_values=None,
+    fit_values=None,
+    title=None,
+):
     """theta vs. edge 2D histograms, one figure per sector with 3 region panels."""
     for sector in SECTORS:
         fig, axs = plt.subplots(1, 3, figsize=(24, 8))
@@ -168,13 +186,22 @@ def plot_histograms(accumulated, output_directory, fitted_gaussian_values = None
             axs[region_num - 1].set_ylabel("Edge (cm)")
             axs[region_num - 1].set_title(f"DC Region {region_num}")
             if fitted_gaussian_values is not None:
-                edge_centers = (THETA_BINS[1:]+THETA_BINS[:-1])/2
-                axs[region_num -1].scatter(fitted_gaussian_values[region_num-1][:,1], fitted_gaussian_values[region_num-1][:,0], label = "Edge means")
-                axs[region_num -1].hlines(y=fit_values[region_num-1], xmin=0, xmax=45, label=f"Cut value {round(fit_values[region_num-1][0],1)} cm")
-                axs[region_num-1].legend(loc='upper left', fontsize=14)
+                edge_centers = (THETA_BINS[1:] + THETA_BINS[:-1]) / 2
+                axs[region_num - 1].scatter(
+                    fitted_gaussian_values[region_num - 1][:, 1],
+                    fitted_gaussian_values[region_num - 1][:, 0],
+                    label="Edge means",
+                )
+                axs[region_num - 1].hlines(
+                    y=fit_values[region_num - 1],
+                    xmin=0,
+                    xmax=45,
+                    label=f"Cut value {round(fit_values[region_num-1][0],1)} cm",
+                )
+                axs[region_num - 1].legend(loc="upper left", fontsize=14)
 
         if title is not None:
-            plt.suptitle(title+f"\n Sector {sector}", y=.96)
+            plt.suptitle(title + f"\n Sector {sector}", y=0.96)
         plt.tight_layout()
         plot_title = f"DC_edge_theta_sector{sector}.png"
         if fitted_gaussian_values is not None:
@@ -185,7 +212,14 @@ def plot_histograms(accumulated, output_directory, fitted_gaussian_values = None
         )
         plt.close()
 
-def plot_histograms_combined(accumulated, output_directory, fitted_gaussian_values=None, fit_values=None, title=None):
+
+def plot_histograms_combined(
+    accumulated,
+    output_directory,
+    fitted_gaussian_values=None,
+    fit_values=None,
+    title=None,
+):
     """theta vs. edge 2D histogram summed over all sectors, single figure with 3 region panels."""
     fig, axs = plt.subplots(1, 3, figsize=(24, 8))
     axs = axs.flatten()
@@ -209,19 +243,22 @@ def plot_histograms_combined(accumulated, output_directory, fitted_gaussian_valu
                 label="Edge means",
             )
             axs[region_num - 1].hlines(
-                y=fit_values[region_num - 1], xmin=0, xmax=45,
+                y=fit_values[region_num - 1],
+                xmin=0,
+                xmax=45,
                 label=f"Cut value {round(fit_values[region_num - 1][0], 1)} cm",
             )
             axs[region_num - 1].legend(loc="upper left", fontsize=14)
 
     if title is not None:
-        plt.suptitle(title, y=.96)
+        plt.suptitle(title, y=0.96)
     plt.tight_layout()
     plot_title = "DC_edge_theta_allsectors.png"
     if fitted_gaussian_values is not None:
         plot_title = "DC_edge_theta_allsectors_withfits.png"
     plt.savefig(os.path.join(output_directory, plot_title), bbox_inches="tight")
     plt.close()
+
 
 def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
     """Shared 3-panel plotting logic: raw+smoothed counts, log(counts), derivative."""
@@ -236,13 +273,12 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
 
     deriv = np.gradient(counts, edge_centers)
 
-    mask = edge_centers<20
+    mask = edge_centers < 20
     edge_centers = edge_centers[mask]
     counts = counts[mask]
     smoothed = smoothed[mask]
     log_counts = log_counts[mask]
     deriv = deriv[mask]
-    
 
     fig, axs = plt.subplots(2, 1, figsize=(8, 12), sharex=True)
 
@@ -250,7 +286,7 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
     # axs[0].plot(edge_centers, smoothed, color="tab:orange")
     axs[0].set_ylabel("edge counts")
     axs[0].set_title(title)
-    axs[0].set_yscale('log')
+    axs[0].set_yscale("log")
 
     axs[1].plot(edge_centers, deriv, color="tab:blue")
     axs[1].set_ylabel("d N / d edge")
@@ -265,9 +301,8 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
     peak_value = deriv[peak_mask][max_deriv_index]
 
     # Fit only within +-2 of the peak
-    fit_mask = (
-        (edge_centers > peak_derivative - 1)
-        & (edge_centers < peak_derivative + 1)
+    fit_mask = (edge_centers > peak_derivative - 1) & (
+        edge_centers < peak_derivative + 1
     )
 
     lower_y_lim = np.min(deriv[~np.isnan(deriv)]) * 1.05
@@ -307,7 +342,6 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
     except:
         plt.close()
         return np.nan
-        
 
 
 def plot_edge_count_diagnostics_theta_sliced(
@@ -354,8 +388,7 @@ def plot_edge_count_diagnostics_theta_sliced(
                 continue
 
             title = (
-                f"DC Region {region_num}, all sectors\n"
-                f"theta [{lo:g}, {hi:g}) deg"
+                f"DC Region {region_num}, all sectors\n" f"theta [{lo:g}, {hi:g}) deg"
             )
             if region_num == 1:
                 title = (
@@ -373,76 +406,91 @@ def plot_edge_count_diagnostics_theta_sliced(
                     f"theta [{lo:g}, {hi:g}) deg, Negative non-electrons"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
-            gaussian_mean = _make_edge_diagnostic_figure(counts, edge_centers, title, save_path)
-            if gaussian_mean is not None and gaussian_mean < 20 and (lo+hi)/2 < 35 and (lo+hi)/2 >5:
-                gaussian_mean_theta.append([gaussian_mean, (lo+hi)/2])
+            gaussian_mean = _make_edge_diagnostic_figure(
+                counts, edge_centers, title, save_path
+            )
+            if (
+                gaussian_mean is not None
+                and gaussian_mean < 20
+                and (lo + hi) / 2 < 35
+                and (lo + hi) / 2 > 5
+            ):
+                gaussian_mean_theta.append([gaussian_mean, (lo + hi) / 2])
         gaussian_means_per_region.append(np.array(gaussian_mean_theta))
-    
-    constant_fit_values = [] 
-    fig, axs = plt.subplots(1, 3, figsize=(16,8))
+
+    constant_fit_values = []
+    fig, axs = plt.subplots(1, 3, figsize=(16, 8))
     axs = axs.flatten()
 
-    axs[0].scatter(gaussian_means_per_region[0][:,1], gaussian_means_per_region[0][:,0])
+    axs[0].scatter(
+        gaussian_means_per_region[0][:, 1], gaussian_means_per_region[0][:, 0]
+    )
     axs[0].set_xlabel("$\\theta$ (deg.)")
     axs[0].set_ylabel("Fit edge value")
     axs[0].set_title("Region 1")
-    axs[0].set_xlim(5,35)
+    axs[0].set_xlim(5, 35)
 
     popt, _ = curve_fit(
         constant_fit,
-        gaussian_means_per_region[0][:,1],
-        gaussian_means_per_region[0][:,0],
-        p0=(2)
+        gaussian_means_per_region[0][:, 1],
+        gaussian_means_per_region[0][:, 0],
+        p0=(2),
     )
-    print(np.mean(gaussian_means_per_region[0][:,0]))
-    print(np.mean(gaussian_means_per_region[1][:,0]))
-    print(np.mean(gaussian_means_per_region[2][:,0]))
+    print(np.mean(gaussian_means_per_region[0][:, 0]))
+    print(np.mean(gaussian_means_per_region[1][:, 0]))
+    print(np.mean(gaussian_means_per_region[2][:, 0]))
 
     axs[0].plot(
-        gaussian_means_per_region[0][:,1],
-        np.ones(len(gaussian_means_per_region[0][:,1]))*constant_fit(gaussian_means_per_region[0][:,1], *popt),
-        color='red'
+        gaussian_means_per_region[0][:, 1],
+        np.ones(len(gaussian_means_per_region[0][:, 1]))
+        * constant_fit(gaussian_means_per_region[0][:, 1], *popt),
+        color="red",
     )
     constant_fit_values.append([*popt])
 
-    axs[1].scatter(gaussian_means_per_region[1][:,1], gaussian_means_per_region[1][:,0])
+    axs[1].scatter(
+        gaussian_means_per_region[1][:, 1], gaussian_means_per_region[1][:, 0]
+    )
     axs[1].set_xlabel("$\\theta$ (deg.)")
     axs[1].set_ylabel("Fit edge value")
     axs[1].set_title("Region 2")
-    axs[1].set_xlim(5,35)
+    axs[1].set_xlim(5, 35)
 
     popt, _ = curve_fit(
         constant_fit,
-        gaussian_means_per_region[1][:,1],
-        gaussian_means_per_region[1][:,0],
-        p0=(2)
+        gaussian_means_per_region[1][:, 1],
+        gaussian_means_per_region[1][:, 0],
+        p0=(2),
     )
 
     axs[1].plot(
-        gaussian_means_per_region[1][:,1],
-        np.ones(len(gaussian_means_per_region[1][:,1]))*constant_fit(gaussian_means_per_region[1][:,1], *popt),
-        color='red'
+        gaussian_means_per_region[1][:, 1],
+        np.ones(len(gaussian_means_per_region[1][:, 1]))
+        * constant_fit(gaussian_means_per_region[1][:, 1], *popt),
+        color="red",
     )
     constant_fit_values.append([*popt])
 
-
-    axs[2].scatter(gaussian_means_per_region[2][:,1], gaussian_means_per_region[2][:,0])
+    axs[2].scatter(
+        gaussian_means_per_region[2][:, 1], gaussian_means_per_region[2][:, 0]
+    )
     axs[2].set_xlabel("$\\theta$ (deg.)")
     axs[2].set_ylabel("Fit edge value")
     axs[2].set_title("Region 3")
-    axs[2].set_xlim(5,35)
+    axs[2].set_xlim(5, 35)
 
     popt, _ = curve_fit(
         constant_fit,
-        gaussian_means_per_region[2][:,1],
-        gaussian_means_per_region[2][:,0],
-        p0=(2)
+        gaussian_means_per_region[2][:, 1],
+        gaussian_means_per_region[2][:, 0],
+        p0=(2),
     )
 
     axs[2].plot(
-        gaussian_means_per_region[2][:,1],
-        np.ones(len(gaussian_means_per_region[2][:,1]))*constant_fit(gaussian_means_per_region[2][:,1], *popt),
-        color='red'
+        gaussian_means_per_region[2][:, 1],
+        np.ones(len(gaussian_means_per_region[2][:, 1]))
+        * constant_fit(gaussian_means_per_region[2][:, 1], *popt),
+        color="red",
     )
     constant_fit_values.append([*popt])
 
@@ -467,9 +515,12 @@ def plot_edge_count_diagnostics(accumulated, output_directory):
             elif region_num == 2:
                 title = f"DC Region {region_num}, Sector {sector}\n All non-electrons"
             elif region_num == 3:
-                title = f"DC Region {region_num}, Sector {sector}\n Negative non-electrons"
+                title = (
+                    f"DC Region {region_num}, Sector {sector}\n Negative non-electrons"
+                )
             save_path = os.path.join(
-                output_directory, f"DC_edge_diagnostics_region{region_num}_sector{sector}.png"
+                output_directory,
+                f"DC_edge_diagnostics_region{region_num}_sector{sector}.png",
             )
             _make_edge_diagnostic_figure(counts, edge_centers, title, save_path)
 
@@ -492,23 +543,41 @@ if __name__ == "__main__":
                 continue
             for sector in SECTORS:
                 for region_num in REGIONS:
-                    accumulated[sector][region_num] += file_histograms[sector][region_num]
+                    accumulated[sector][region_num] += file_histograms[sector][
+                        region_num
+                    ]
             print(f"Done: {input_file}")
-    
+
     os.makedirs(flags.output_directory, exist_ok=True)
 
     title = flags.title
     plot_histograms(accumulated, flags.output_directory, title=flags.title)
-    plot_histograms_combined(accumulated, flags.output_directory, title=flags.title+"\n All sectors")
-    
-    plot_edge_count_diagnostics(accumulated, flags.output_directory)
-    print("DOING THETA SLICES")
-    gaussian_means_per_region, constant_values = plot_edge_count_diagnostics_theta_sliced(
-        accumulated,
-        flags.output_directory,
-        theta_slice_width=flags.theta_slice_width,
-        min_entries=flags.min_entries,
+    plot_histograms_combined(
+        accumulated, flags.output_directory, title=flags.title + "\n All sectors"
     )
 
-    plot_histograms(accumulated, flags.output_directory, fitted_gaussian_values=gaussian_means_per_region, fit_values = constant_values, title=flags.title)
-    plot_histograms_combined(accumulated, flags.output_directory, fitted_gaussian_values=gaussian_means_per_region, fit_values=constant_values, title=flags.title+"\n All sectors")
+    plot_edge_count_diagnostics(accumulated, flags.output_directory)
+    print("DOING THETA SLICES")
+    gaussian_means_per_region, constant_values = (
+        plot_edge_count_diagnostics_theta_sliced(
+            accumulated,
+            flags.output_directory,
+            theta_slice_width=flags.theta_slice_width,
+            min_entries=flags.min_entries,
+        )
+    )
+
+    plot_histograms(
+        accumulated,
+        flags.output_directory,
+        fitted_gaussian_values=gaussian_means_per_region,
+        fit_values=constant_values,
+        title=flags.title,
+    )
+    plot_histograms_combined(
+        accumulated,
+        flags.output_directory,
+        fitted_gaussian_values=gaussian_means_per_region,
+        fit_values=constant_values,
+        title=flags.title + "\n All sectors",
+    )
