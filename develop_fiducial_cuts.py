@@ -393,17 +393,17 @@ def plot_edge_count_diagnostics_theta_sliced(
             if region_num == 1:
                 title = (
                     f"DC Region {region_num}, all sectors\n"
-                    f"theta [{lo:g}, {hi:g}) deg, Positive particles"
+                    f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 2:
                 title = (
                     f"DC Region {region_num}, all sectors\n"
-                    f"theta [{lo:g}, {hi:g}) deg, All non-electrons"
+                    f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 3:
                 title = (
                     f"DC Region {region_num}, all sectors\n"
-                    f"theta [{lo:g}, {hi:g}) deg, Negative non-electrons"
+                    f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
             gaussian_mean = _make_edge_diagnostic_figure(
@@ -511,13 +511,11 @@ def plot_edge_count_diagnostics(accumulated, output_directory):
             counts = accumulated[sector][region_num].sum(axis=0)
             entries = int(counts.sum())
             if region_num == 1:
-                title = f"DC Region {region_num}, Sector {sector}\n Positive particles"
+                title = f"DC Region {region_num}, Sector {sector}"
             elif region_num == 2:
-                title = f"DC Region {region_num}, Sector {sector}\n All non-electrons"
+                title = f"DC Region {region_num}, Sector {sector}"
             elif region_num == 3:
-                title = (
-                    f"DC Region {region_num}, Sector {sector}\n Negative non-electrons"
-                )
+                title = f"DC Region {region_num}, Sector {sector}"
             save_path = os.path.join(
                 output_directory,
                 f"DC_edge_diagnostics_region{region_num}_sector{sector}.png",
