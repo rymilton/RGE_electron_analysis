@@ -87,7 +87,7 @@ struct rec_traj_holder
 struct rec_track_holder
 {
     std::vector<short> index, pindex, NDF;
-    std::vector<int> q, sector;
+    std::vector<int> detector, q, sector;
     std::vector<float> chi2;
 
     void clear()
@@ -95,6 +95,7 @@ struct rec_track_holder
         index.clear();
         pindex.clear();
         NDF.clear();
+        detector.clear();
         q.clear();
         sector.clear();
         chi2.clear();
@@ -309,6 +310,7 @@ bool processFile(const TString &inputDir, const TString &inputFile,
     tree.Branch("REC::Track::pindex", &recTrack.pindex);
     tree.Branch("REC::Track::index", &recTrack.index);
     tree.Branch("REC::Track::NDF", &recTrack.NDF);
+    tree.Branch("REC::Track::detector", &recTrack.detector);
     tree.Branch("REC::Track::q", &recTrack.q);
     tree.Branch("REC::Track::sector", &recTrack.sector);
     tree.Branch("REC::Track::chi2", &recTrack.chi2);
@@ -471,6 +473,7 @@ bool processFile(const TString &inputDir, const TString &inputFile,
         recTrack.index.reserve(nrows);
         recTrack.pindex.reserve(nrows);
         recTrack.NDF.reserve(nrows);
+        recTrack.detector.reserve(nrows);
         recTrack.q.reserve(nrows);
         recTrack.sector.reserve(nrows);
         recTrack.chi2.reserve(nrows);
@@ -479,6 +482,7 @@ bool processFile(const TString &inputDir, const TString &inputFile,
             recTrack.index.push_back(rec_track_bank.getShort("index", row));
             recTrack.pindex.push_back(rec_track_bank.getShort("pindex", row));
             recTrack.NDF.push_back(rec_track_bank.getShort("NDF", row));
+            recTrack.detector.push_back(rec_track_bank.getByte("detector", row));
             recTrack.q.push_back(rec_track_bank.getByte("q", row));
             recTrack.sector.push_back(rec_track_bank.getByte("sector", row));
             recTrack.chi2.push_back(rec_track_bank.getFloat("chi2", row));
