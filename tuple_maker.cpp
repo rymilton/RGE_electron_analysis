@@ -65,6 +65,7 @@ void process_single_file(
     TTreeReaderArray<short> particle_status_branch(reader, "REC::Particle::status");
 
     TTreeReaderArray<short> track_pindex_branch(reader, "REC::Track::pindex");
+    TTreeReaderArray<int> track_detector_branch(reader, "REC::Track::detector");
     TTreeReaderArray<int> track_charge_branch(reader, "REC::Track::q");
     TTreeReaderArray<int> track_sector_branch(reader, "REC::Track::sector");
     TTreeReaderArray<short> track_ndf_branch(reader, "REC::Track::NDF");
@@ -127,7 +128,7 @@ void process_single_file(
     // float32, so double here would just widen it for no precision gained.
     std::vector<float> beta, chi2pid, px, py, pz, p, vt, vx, vy, vz, theta, phi, theta_degrees, phi_degrees;
     std::vector<int> charge, pid, status;
-    std::vector<int> track_charge, sector, track_ndf;
+    std::vector<int> track_charge, detector, sector, track_ndf;
     std::vector<float> track_chi2;
 
     // FMT Track information
@@ -174,6 +175,7 @@ void process_single_file(
     outTree_reconstructed->Branch("phi_degrees", &phi_degrees);
 
     outTree_reconstructed->Branch("track_charge", &track_charge);
+    outTree_reconstructed->Branch("detector", &detector);
     outTree_reconstructed->Branch("sector", &sector);
     outTree_reconstructed->Branch("NDF", &track_ndf);
     outTree_reconstructed->Branch("chi2", &track_chi2);
@@ -256,6 +258,7 @@ void process_single_file(
         theta_degrees.clear();
         phi_degrees.clear();
         track_charge.clear();
+        detector.clear();
         sector.clear();
         track_ndf.clear();
         track_chi2.clear();
@@ -354,6 +357,13 @@ void process_single_file(
                 // invalid pindex
                 continue;
             }
+
+            // Track info
+            track_charge.push_back((int)track_charge_branch[i]);
+            detector.push_back((int)track_detector_branch[i]);
+            sector.push_back((int)track_sector_branch[i]);
+            track_ndf.push_back((int)track_ndf_branch[i]);
+            track_chi2.push_back(track_chi2_branch[i]);
 
             // Particle info
             beta.push_back(particle_beta_branch[particle_i]);
