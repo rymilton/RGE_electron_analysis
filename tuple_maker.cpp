@@ -344,17 +344,11 @@ void process_single_file(
         // Loop over each track to fill one entry per track
         for (int i = 0; i < num_tracks; i++)
         {
-
-            track_charge.push_back((int)track_charge_branch[i]);
-            sector.push_back((int)track_sector_branch[i]);
-            track_ndf.push_back((int)track_ndf_branch[i]);
-            track_chi2.push_back(track_chi2_branch[i]);
-
             int particle_i = (int)track_pindex_branch[i];
 
             if (particle_i < 0 || particle_i >= num_parts)
             {
-                // invalid pindex
+                // invalid pindex: skip before filling anything, so all per-track vectors stay aligned
                 continue;
             }
 
