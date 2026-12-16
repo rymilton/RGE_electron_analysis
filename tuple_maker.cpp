@@ -10,6 +10,7 @@
 #include <vector>
 #include <filesystem>
 #include <future>
+#include <stdexcept>
 #include <thread>
 #include <ROOT/TProcessExecutor.hxx>
 
@@ -430,9 +431,13 @@ void process_single_file(
             double E_PCAL_sum = 0;
             double E_ECIN_sum = 0;
             double E_ECOUT_sum = 0;
-            double PCAL_U_sum = 0;
-            double PCAL_V_sum = 0;
-            double PCAL_W_sum = 0;
+
+            // U/V/W are positions, so there must be only one PCAL cluster per track.
+            // Tracks with no PCAL cluster are left at -9999.
+            double PCAL_U_particle = -9999;
+            double PCAL_V_particle = -9999;
+            double PCAL_W_particle = -9999;
+            bool has_PCAL = false;
 
             // Calorimeter info
             for (std::size_t j = 0; j < calo_pindex_branch.GetSize(); j++)
@@ -445,10 +450,16 @@ void process_single_file(
 
                 if (layer == 1)
                 { // PCAL
+                    if (has_PCAL)
+                    {
+                        throw std::runtime_error(Form("Multiple PCAL clusters found for particle %d in event %d of %s",
+                                                      particle_i, counter, input_file.Data()));
+                    }
+                    has_PCAL = true;
                     E_PCAL_sum += energy;
-                    PCAL_U_sum += calo_lu_branch[j];
-                    PCAL_V_sum += calo_lv_branch[j];
-                    PCAL_W_sum += calo_lw_branch[j];
+                    PCAL_U_particle = calo_lu_branch[j];
+                    PCAL_V_particle = calo_lv_branch[j];
+                    PCAL_W_particle = calo_lw_branch[j];
                 }
                 else if (layer == 4)
                 { // ECIN
@@ -463,9 +474,9 @@ void process_single_file(
             E_PCAL.push_back(E_PCAL_sum);
             E_ECIN.push_back(E_ECIN_sum);
             E_ECOUT.push_back(E_ECOUT_sum);
-            PCAL_U.push_back(PCAL_U_sum);
-            PCAL_V.push_back(PCAL_V_sum);
-            PCAL_W.push_back(PCAL_W_sum);
+            PCAL_U.push_back(PCAL_U_particle);
+            PCAL_V.push_back(PCAL_V_particle);
+            PCAL_W.push_back(PCAL_W_particle);
 
             // Reset Cherenkov sums. Tracks with no HTCC/LTCC entry are set
             // to -9999 below, so they're distinguishable from a real hit with ~0 phe.
@@ -921,4 +932,11 @@ void tuple_maker(
             return 0;
         },
         tasks);
+
+    // An error only kills the worker it happens in, so a missing result means a file failed.
+    if (out.size() != tasks.size())
+    {
+        throw std::runtime_error(Form("Only %zu of %zu files were processed; see the error above",
+                                      out.size(), tasks.size()));
+    }
 }
