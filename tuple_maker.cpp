@@ -10,6 +10,7 @@
 #include <vector>
 #include <filesystem>
 #include <future>
+#include <stdexcept>
 #include <thread>
 #include <ROOT/TProcessExecutor.hxx>
 
@@ -65,6 +66,7 @@ void process_single_file(
     TTreeReaderArray<short> particle_status_branch(reader, "REC::Particle::status");
 
     TTreeReaderArray<short> track_pindex_branch(reader, "REC::Track::pindex");
+    TTreeReaderArray<int> track_detector_branch(reader, "REC::Track::detector");
     TTreeReaderArray<int> track_charge_branch(reader, "REC::Track::q");
     TTreeReaderArray<int> track_sector_branch(reader, "REC::Track::sector");
     TTreeReaderArray<short> track_ndf_branch(reader, "REC::Track::NDF");
@@ -127,7 +129,7 @@ void process_single_file(
     // float32, so double here would just widen it for no precision gained.
     std::vector<float> beta, chi2pid, px, py, pz, p, vt, vx, vy, vz, theta, phi, theta_degrees, phi_degrees;
     std::vector<int> charge, pid, status;
-    std::vector<int> track_charge, sector, track_ndf;
+    std::vector<int> track_charge, detector, sector, track_ndf;
     std::vector<float> track_chi2;
 
     // FMT Track information
@@ -174,6 +176,7 @@ void process_single_file(
     outTree_reconstructed->Branch("phi_degrees", &phi_degrees);
 
     outTree_reconstructed->Branch("track_charge", &track_charge);
+    outTree_reconstructed->Branch("detector", &detector);
     outTree_reconstructed->Branch("sector", &sector);
     outTree_reconstructed->Branch("NDF", &track_ndf);
     outTree_reconstructed->Branch("chi2", &track_chi2);
@@ -256,6 +259,7 @@ void process_single_file(
         theta_degrees.clear();
         phi_degrees.clear();
         track_charge.clear();
+        detector.clear();
         sector.clear();
         track_ndf.clear();
         track_chi2.clear();
@@ -341,19 +345,20 @@ void process_single_file(
         // Loop over each track to fill one entry per track
         for (int i = 0; i < num_tracks; i++)
         {
-
-            track_charge.push_back((int)track_charge_branch[i]);
-            sector.push_back((int)track_sector_branch[i]);
-            track_ndf.push_back((int)track_ndf_branch[i]);
-            track_chi2.push_back(track_chi2_branch[i]);
-
             int particle_i = (int)track_pindex_branch[i];
 
             if (particle_i < 0 || particle_i >= num_parts)
             {
-                // invalid pindex
+                // invalid pindex: skip before filling anything, so all per-track vectors stay aligned
                 continue;
             }
+
+            // Track info
+            track_charge.push_back((int)track_charge_branch[i]);
+            detector.push_back((int)track_detector_branch[i]);
+            sector.push_back((int)track_sector_branch[i]);
+            track_ndf.push_back((int)track_ndf_branch[i]);
+            track_chi2.push_back(track_chi2_branch[i]);
 
             // Particle info
             beta.push_back(particle_beta_branch[particle_i]);
@@ -426,9 +431,13 @@ void process_single_file(
             double E_PCAL_sum = 0;
             double E_ECIN_sum = 0;
             double E_ECOUT_sum = 0;
-            double PCAL_U_sum = 0;
-            double PCAL_V_sum = 0;
-            double PCAL_W_sum = 0;
+
+            // U/V/W are positions, so there must be only one PCAL cluster per track.
+            // Tracks with no PCAL cluster are left at -9999.
+            double PCAL_U_particle = -9999;
+            double PCAL_V_particle = -9999;
+            double PCAL_W_particle = -9999;
+            bool has_PCAL = false;
 
             // Calorimeter info
             for (std::size_t j = 0; j < calo_pindex_branch.GetSize(); j++)
@@ -441,10 +450,16 @@ void process_single_file(
 
                 if (layer == 1)
                 { // PCAL
+                    if (has_PCAL)
+                    {
+                        throw std::runtime_error(Form("Multiple PCAL clusters found for particle %d in event %d of %s",
+                                                      particle_i, counter, input_file.Data()));
+                    }
+                    has_PCAL = true;
                     E_PCAL_sum += energy;
-                    PCAL_U_sum += calo_lu_branch[j];
-                    PCAL_V_sum += calo_lv_branch[j];
-                    PCAL_W_sum += calo_lw_branch[j];
+                    PCAL_U_particle = calo_lu_branch[j];
+                    PCAL_V_particle = calo_lv_branch[j];
+                    PCAL_W_particle = calo_lw_branch[j];
                 }
                 else if (layer == 4)
                 { // ECIN
@@ -459,9 +474,9 @@ void process_single_file(
             E_PCAL.push_back(E_PCAL_sum);
             E_ECIN.push_back(E_ECIN_sum);
             E_ECOUT.push_back(E_ECOUT_sum);
-            PCAL_U.push_back(PCAL_U_sum);
-            PCAL_V.push_back(PCAL_V_sum);
-            PCAL_W.push_back(PCAL_W_sum);
+            PCAL_U.push_back(PCAL_U_particle);
+            PCAL_V.push_back(PCAL_V_particle);
+            PCAL_W.push_back(PCAL_W_particle);
 
             // Reset Cherenkov sums. Tracks with no HTCC/LTCC entry are set
             // to -9999 below, so they're distinguishable from a real hit with ~0 phe.
@@ -917,4 +932,11 @@ void tuple_maker(
             return 0;
         },
         tasks);
+
+    // An error only kills the worker it happens in, so a missing result means a file failed.
+    if (out.size() != tasks.size())
+    {
+        throw std::runtime_error(Form("Only %zu of %zu files were processed; see the error above",
+                                      out.size(), tasks.size()));
+    }
 }
