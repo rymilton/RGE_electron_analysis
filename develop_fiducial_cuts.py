@@ -526,6 +526,107 @@ def fit_edges_vs_theta(
     return gaussian_means_per_region, constant_fit_values
 
 
+# DC x-y plot binning, same as plot_dc_regions in selection_functions.py
+DC_XY_BINS = (300, 300)
+DC_XY_RANGES = {
+    1: ((-150, 150), (-150, 150)),
+    2: ((-225, 225), (-225, 225)),
+    3: ((-300, 300), (-300, 300)),
+}
+
+
+def apply_edge_cuts(input_file, edge_cuts):
+    """
+    Worker function: applies the fitted DC edge cuts (edge > cut) to the electrons
+    (pid 11, events with a trigger electron) in one file.
+    edge_cuts[sector][region] is the cut value in cm.
+    Returns DC x-y histograms before/after the cuts, the removed points, and electron
+    counts for the loss percentages, each without and with the PCAL cuts.
+    """
+    with uproot.open(input_file + ":reconstructed") as f:
+        particles = f.arrays(
+            filter_name=["pid", "sector", "PCAL_V", "PCAL_W", "has_trigger_electron"]
+            + [f"DC_region{i}_{c}" for i in REGIONS for c in ("x", "y", "edge")]
+        )
+    particles = particles[particles["has_trigger_electron"]]
+    particles = particles[[f for f in particles.fields if f != "has_trigger_electron"]]
+    # one entry per electron
+    electrons = particles[particles["pid"] == 11]
+    e = {field: ak.to_numpy(ak.flatten(electrons[field])) for field in electrons.fields}
+
+    pass_region = {}
+    for region_num in REGIONS:
+        cut_by_sector = np.full(len(SECTORS) + 1, np.nan)
+        for sector in SECTORS:
+            cut_by_sector[sector] = edge_cuts[sector][region_num]
+        pass_region[region_num] = (
+            e[f"DC_region{region_num}_edge"] > cut_by_sector[e["sector"]]
+        )
+    pass_DC = (pass_region[1]) & (pass_region[2]) & (pass_region[3])
+    pass_PCAL = (e["PCAL_V"] > 9) & (e["PCAL_W"] > 9)
+
+    counts = {}
+    for name, sample in (
+        ("without PCAL cuts", np.ones(len(pass_DC), dtype=bool)),
+        ("with PCAL cuts", pass_PCAL),
+    ):
+        counts[name] = {"electrons": int(sample.sum())}
+        for region_num in REGIONS:
+            counts[name][region_num] = int(((sample) & (~pass_region[region_num])).sum())
+        counts[name]["all regions"] = int(((sample) & (~pass_DC)).sum())
+
+    plots = {}
+    for name, sample in (
+        ("without PCAL cuts", np.ones(len(pass_DC), dtype=bool)),
+        ("with PCAL cuts", pass_PCAL),
+    ):
+        before, after, removed = {}, {}, {}
+        for region_num in REGIONS:
+            x = e[f"DC_region{region_num}_x"]
+            y = e[f"DC_region{region_num}_y"]
+            hit = (sample) & (x > -9999)
+            kept = (hit) & (pass_region[region_num])
+            before[region_num] = np.histogram2d(
+                x[hit], y[hit], bins=DC_XY_BINS, range=DC_XY_RANGES[region_num]
+            )[0]
+            after[region_num] = np.histogram2d(
+                x[kept], y[kept], bins=DC_XY_BINS, range=DC_XY_RANGES[region_num]
+            )[0]
+            removed[region_num] = (x[(hit) & (~kept)], y[(hit) & (~kept)])
+        plots[name] = {"before": before, "after": after, "removed": removed}
+
+    return {"plots": plots, "counts": counts}
+
+
+def plot_dc_xy(histograms, title, save_path, removed=None):
+    """
+    DC x-y hit positions, one panel per region, like plot_dc_regions in
+    selection_functions.py. If removed is given, those points are drawn in red.
+    """
+    fig, axs = plt.subplots(1, 3, figsize=(28, 10))
+    for region_num, ax in zip(REGIONS, axs):
+        (x_range, y_range) = DC_XY_RANGES[region_num]
+        if removed is not None:
+            ax.scatter(
+                removed[region_num][0], removed[region_num][1], facecolor="red", s=0.1
+            )
+        x_edges = np.linspace(*x_range, DC_XY_BINS[0] + 1)
+        y_edges = np.linspace(*y_range, DC_XY_BINS[1] + 1)
+        mesh = ax.pcolormesh(
+            x_edges, y_edges, histograms[region_num].T, norm=colors.LogNorm()
+        )
+        ax.set_xlabel("x (cm)")
+        ax.set_ylabel("y (cm)")
+        ax.set_title(f"DC Region {region_num}")
+        ax.set_xlim(x_range)
+        ax.set_ylim(y_range)
+        fig.colorbar(mesh, ax=ax)
+    plt.suptitle(title, y=1.0)
+    plt.tight_layout()
+    plt.savefig(save_path, bbox_inches="tight")
+    plt.close()
+
+
 if __name__ == "__main__":
     flags = parse_arguments()
     input_files = sorted(glob.glob(os.path.join(flags.input_directory, "*.root")))
@@ -599,4 +700,111 @@ if __name__ == "__main__":
         title=flags.title + cut_label,
         per_sector=flags.per_sector,
         particle_type=flags.particles,
+    )
+
+    ########################################################################
+    ######### Apply the fitted cuts to electrons and plot the DC ###########
+    ########################################################################
+    edge_cuts = {}
+    for sector in SECTORS:
+        sector_cuts = constant_values[sector] if flags.per_sector else constant_values
+        edge_cuts[sector] = {
+            region_num: sector_cuts[region_num - 1][0] for region_num in REGIONS
+        }
+
+    sample_names = ("without PCAL cuts", "with PCAL cuts")
+    before = {name: {region_num: 0 for region_num in REGIONS} for name in sample_names}
+    after = {name: {region_num: 0 for region_num in REGIONS} for name in sample_names}
+    removed_parts = {
+        name: {region_num: [] for region_num in REGIONS} for name in sample_names
+    }
+    counts = None
+    with ProcessPoolExecutor(max_workers=njobs) as executor:
+        futures = {
+            executor.submit(apply_edge_cuts, f, edge_cuts): f for f in input_files
+        }
+        for future in as_completed(futures):
+            input_file = futures[future]
+            try:
+                result = future.result()
+            except Exception as exc:
+                print(f"Failed applying cuts: {input_file} -> {exc}")
+                continue
+            for name in sample_names:
+                plots = result["plots"][name]
+                for region_num in REGIONS:
+                    before[name][region_num] = (
+                        before[name][region_num] + plots["before"][region_num]
+                    )
+                    after[name][region_num] = (
+                        after[name][region_num] + plots["after"][region_num]
+                    )
+                    removed_parts[name][region_num].append(plots["removed"][region_num])
+            if counts is None:
+                counts = result["counts"]
+            else:
+                for name in counts:
+                    for key in counts[name]:
+                        counts[name][key] += result["counts"][name][key]
+
+    # Same three DC figures without and with the PCAL cuts on the electrons
+    for name, file_suffix, sample_label in (
+        ("without PCAL cuts", "", ""),
+        ("with PCAL cuts", "_PCALcuts", " with PCAL V, W > 9 cm"),
+    ):
+        removed = {
+            region_num: (
+                np.concatenate([part[0] for part in removed_parts[name][region_num]]),
+                np.concatenate([part[1] for part in removed_parts[name][region_num]]),
+            )
+            for region_num in REGIONS
+        }
+        dc_title = (
+            flags.title
+            + f"\n $e^-${sample_label}, DC edge cuts from {flags.particles}"
+        )
+        plot_dc_xy(
+            before[name],
+            dc_title + ", before cuts",
+            os.path.join(
+                flags.output_directory, f"DC_before_fiducialcuts{file_suffix}.png"
+            ),
+        )
+        plot_dc_xy(
+            after[name],
+            dc_title + ", after cuts",
+            os.path.join(
+                flags.output_directory, f"DC_after_fiducialcuts{file_suffix}.png"
+            ),
+        )
+        plot_dc_xy(
+            after[name],
+            dc_title + ", after cuts (removed in red)",
+            os.path.join(
+                flags.output_directory,
+                f"DC_after_fiducialcuts_withremovedpoints{file_suffix}.png",
+            ),
+            removed=removed,
+        )
+
+    # All percentages are relative to the electrons before any PCAL or DC cuts
+    total = counts["without PCAL cuts"]["electrons"]
+    no_pcal = counts["without PCAL cuts"]
+    print(f"Electrons lost to the DC edge cuts, without PCAL cuts ({total} electrons):")
+    for region_num in REGIONS:
+        print(f"  Region {region_num}: {100 * no_pcal[region_num] / total:.2f}%")
+    print(f"  Total: {100 * no_pcal['all regions'] / total:.2f}%")
+
+    with_pcal = counts["with PCAL cuts"]
+    print(f"With PCAL cuts, as a fraction of all {total} electrons:")
+    print(f"  Left after PCAL cuts: {100 * with_pcal['electrons'] / total:.2f}%")
+    for region_num in REGIONS:
+        print(
+            f"  Removed by DC region {region_num} cut: "
+            f"{100 * with_pcal[region_num] / total:.2f}%"
+        )
+    print(f"  Removed by DC cuts (any region): {100 * with_pcal['all regions'] / total:.2f}%")
+    print(
+        f"  Left after PCAL and DC cuts: "
+        f"{100 * (with_pcal['electrons'] - with_pcal['all regions']) / total:.2f}%"
     )
