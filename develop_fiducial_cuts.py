@@ -502,28 +502,6 @@ def plot_edge_count_diagnostics_theta_sliced(
     return gaussian_means_per_region, constant_fit_values
 
 
-def plot_edge_count_diagnostics(accumulated, output_directory):
-    """Theta-integrated version: one figure per (region, sector)."""
-    for region_num in REGIONS:
-        edge_bins = REGION_EDGE_BINS[region_num]
-        edge_centers = 0.5 * (edge_bins[:-1] + edge_bins[1:])
-
-        for sector in SECTORS:
-            counts = accumulated[sector][region_num].sum(axis=0)
-            entries = int(counts.sum())
-            if region_num == 1:
-                title = f"DC Region {region_num}, Sector {sector}"
-            elif region_num == 2:
-                title = f"DC Region {region_num}, Sector {sector}"
-            elif region_num == 3:
-                title = f"DC Region {region_num}, Sector {sector}"
-            save_path = os.path.join(
-                output_directory,
-                f"DC_edge_diagnostics_region{region_num}_sector{sector}.png",
-            )
-            _make_edge_diagnostic_figure(counts, edge_centers, title, save_path)
-
-
 if __name__ == "__main__":
     flags = parse_arguments()
     input_files = sorted(glob.glob(os.path.join(flags.input_directory, "*.root")))
@@ -555,7 +533,6 @@ if __name__ == "__main__":
         accumulated, flags.output_directory, title=flags.title + "\n All sectors"
     )
 
-    plot_edge_count_diagnostics(accumulated, flags.output_directory)
     print("DOING THETA SLICES")
     gaussian_means_per_region, constant_values = (
         plot_edge_count_diagnostics_theta_sliced(
