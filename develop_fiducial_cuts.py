@@ -80,6 +80,11 @@ def parse_arguments():
         help="Skip theta slices with fewer than this many entries",
         type=int,
     )
+    parser.add_argument(
+        "--log_derivative",
+        action="store_true",
+        help="Fit the derivative of log(counts) instead of the derivative of counts",
+    )
     flags = parser.parse_args()
     return flags
 
@@ -216,7 +221,7 @@ def plot_histograms(
         plt.close()
 
 
-def _fit_edge(counts, edge_centers, title, save_path):
+def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
     """
     Plot the edge counts and their derivative, and fit a Gaussian to the highest
     peak of the derivative below 8 cm. Returns the fitted edge (nan if the fit fails).
@@ -224,7 +229,10 @@ def _fit_edge(counts, edge_centers, title, save_path):
     with np.errstate(divide="ignore"):
         log_counts = np.where(counts > 0, np.log(counts), np.nan)
 
-    deriv = np.gradient(counts, edge_centers)
+    if log_derivative:
+        deriv = np.gradient(log_counts, edge_centers)
+    else:
+        deriv = np.gradient(counts, edge_centers)
 
     mask = edge_centers < 20
     edge_centers = edge_centers[mask]
@@ -240,12 +248,15 @@ def _fit_edge(counts, edge_centers, title, save_path):
     axs[0].set_yscale("log")
 
     axs[1].plot(edge_centers, deriv, color="tab:blue")
-    axs[1].set_ylabel("d N / d edge")
+    if log_derivative:
+        axs[1].set_ylabel("d log(N) / d edge")
+    else:
+        axs[1].set_ylabel("d N / d edge")
     axs[1].set_xlabel("edge (cm)")
 
     peak_mask = edge_centers > 0
 
-    max_deriv_index = np.argmax(deriv[peak_mask])
+    max_deriv_index = np.nanargmax(deriv[peak_mask])
 
     peak_derivative = edge_centers[peak_mask][max_deriv_index]
     peak_value = deriv[peak_mask][max_deriv_index]
@@ -295,7 +306,11 @@ def _fit_edge(counts, edge_centers, title, save_path):
 
 
 def fit_edges_vs_theta(
-    accumulated, output_directory, theta_slice_width=1.0, min_entries=50
+    accumulated,
+    output_directory,
+    theta_slice_width=1.0,
+    min_entries=50,
+    log_derivative=False,
 ):
     """
     For each (region, theta slice), sum the relevant rows of the 2D
@@ -357,7 +372,9 @@ def fit_edges_vs_theta(
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
-            gaussian_mean = _fit_edge(counts, edge_centers, title, save_path)
+            gaussian_mean = _fit_edge(
+                counts, edge_centers, title, save_path, log_derivative
+            )
             if (
                 gaussian_mean is not None
                 and gaussian_mean < 20
@@ -484,6 +501,7 @@ if __name__ == "__main__":
         flags.output_directory,
         theta_slice_width=flags.theta_slice_width,
         min_entries=flags.min_entries,
+        log_derivative=flags.log_derivative,
     )
 
     plot_histograms(
