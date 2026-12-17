@@ -321,6 +321,11 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
 
     peak_mask = edge_centers > 0
 
+    # With --log_derivative, a slice with mostly empty bins can be all NaN (log(0))
+    if np.all(np.isnan(deriv[peak_mask])):
+        plt.close()
+        return np.nan
+
     max_deriv_index = np.nanargmax(deriv[peak_mask])
 
     peak_derivative = edge_centers[peak_mask][max_deriv_index]
