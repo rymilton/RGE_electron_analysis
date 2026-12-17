@@ -25,6 +25,13 @@ REGION_EDGE_BINS = {
 SECTORS = range(1, 7)
 REGIONS = range(1, 4)
 
+# Plot label for the particles used in each DC region, for each --particles option
+PARTICLE_LABELS = {
+    "electrons": {1: "$e^-$", 2: "$e^-$", 3: "$e^-$"},
+    "pions": {1: "$\\pi^+$", 2: "$\\pi^+$, $\\pi^-$", 3: "$\\pi^-$"},
+    "hadrons": {1: "positive hadrons", 2: "all hadrons", 3: "negative hadrons"},
+}
+
 
 def gaus(x, a, mu, sigma_squared):
     return a * np.exp(-((x - mu) ** 2) / (2 * sigma_squared))
@@ -90,11 +97,38 @@ def parse_arguments():
         action="store_true",
         help="Fit a separate cut for each sector instead of one cut for all sectors combined",
     )
+    parser.add_argument(
+        "--particles",
+        default="electrons",
+        choices=["electrons", "pions", "hadrons"],
+        help="Which particles to use: electrons, pions, or all hadrons",
+    )
     flags = parser.parse_args()
     return flags
 
 
-def compute_histograms(input_file):
+def select_particles(particles, particle_type, region_num):
+    """
+    Track mask for the chosen particle type in a DC region.
+    electrons: pid 11 in every region.
+    pions / hadrons: positive in region 1, both charges in region 2, negative in region 3.
+    hadrons excludes leptons (e, mu) and unidentified tracks (pid 0).
+    """
+    pid = particles["pid"]
+    if particle_type == "electrons":
+        return pid == 11
+    if particle_type == "pions":
+        selected = (pid == 211) | (pid == -211)
+    else:
+        selected = (abs(pid) != 11) & (abs(pid) != 13) & (pid != 0)
+    if region_num == 1:
+        return (selected) & (particles["charge"] > 0)
+    if region_num == 3:
+        return (selected) & (particles["charge"] < 0)
+    return selected
+
+
+def compute_histograms(input_file, particle_type="electrons"):
     """
     Worker function: reads one file and returns the 2D histogram counts
     (theta vs. edge) for each (sector, region), to be summed in the main process.
@@ -124,33 +158,32 @@ def compute_histograms(input_file):
     particles = particles[particles["has_trigger_electron"]]
     # Drop the per-event field so per-track masks can be applied to everything at once
     particles = particles[[f for f in particles.fields if f != "has_trigger_electron"]]
-    electrons = particles[particles["pid"] == 11]
 
     def get_DC_theta(DC_x, DC_y, DC_z):
         return np.degrees(np.arccos(DC_z / np.sqrt(DC_x**2 + DC_y**2 + DC_z**2)))
 
     for i in range(1, 4):
-        electrons[f"DC_region{i}_theta"] = get_DC_theta(
-            electrons[f"DC_region{i}_x"],
-            electrons[f"DC_region{i}_y"],
-            electrons[f"DC_region{i}_z"],
+        particles[f"DC_region{i}_theta"] = get_DC_theta(
+            particles[f"DC_region{i}_x"],
+            particles[f"DC_region{i}_y"],
+            particles[f"DC_region{i}_z"],
         )
 
     file_histograms = {}
     for sector in SECTORS:
-        sector_mask = electrons["sector"] == sector
-        sector_electrons = electrons[sector_mask]
         file_histograms[sector] = {}
         for region_num in REGIONS:
-            hit_DC_mask = sector_electrons[f"DC_region{region_num}_edge"] > -9999
-            hit_DC_electrons = sector_electrons[hit_DC_mask]
+            mask = (
+                (particles["sector"] == sector)
+                & (select_particles(particles, particle_type, region_num))
+                & (particles[f"DC_region{region_num}_edge"] > -9999)
+            )
+            selected = particles[mask]
 
             theta_vals = np.asarray(
-                ak.flatten(hit_DC_electrons[f"DC_region{region_num}_theta"])
+                ak.flatten(selected[f"DC_region{region_num}_theta"])
             )
-            edge_vals = np.asarray(
-                ak.flatten(hit_DC_electrons[f"DC_region{region_num}_edge"])
-            )
+            edge_vals = np.asarray(ak.flatten(selected[f"DC_region{region_num}_edge"]))
 
             counts, _, _ = np.histogram2d(
                 theta_vals,
@@ -188,6 +221,7 @@ def plot_histograms(
     fit_values=None,
     title=None,
     per_sector=False,
+    particle_type="electrons",
 ):
     """
     theta vs. edge 2D histograms with 3 region panels: one figure per sector, plus one for all sectors.
@@ -212,7 +246,9 @@ def plot_histograms(
             fig.colorbar(mesh, ax=ax)
             ax.set_xlabel("$\\theta$ (deg.)")
             ax.set_ylabel("Edge (cm)")
-            ax.set_title(f"DC Region {region_num}")
+            ax.set_title(
+                f"DC Region {region_num}: {PARTICLE_LABELS[particle_type][region_num]}"
+            )
             if fitted_gaussian_values is not None:
                 means = fitted_gaussian_values
                 cuts = fit_values
@@ -329,6 +365,7 @@ def fit_edges_vs_theta(
     log_derivative=False,
     sectors=SECTORS,
     label="All sectors",
+    particle_type="electrons",
 ):
     """
     For each (region, theta slice), sum the relevant rows of the 2D
@@ -368,21 +405,21 @@ def fit_edges_vs_theta(
                 continue
 
             title = (
-                f"DC Region {region_num}, {label}\n" f"theta [{lo:g}, {hi:g}) deg"
+                f"DC Region {region_num}, {label}, {PARTICLE_LABELS[particle_type][region_num]}\n" f"theta [{lo:g}, {hi:g}) deg"
             )
             if region_num == 1:
                 title = (
-                    f"DC Region {region_num}, {label}\n"
+                    f"DC Region {region_num}, {label}, {PARTICLE_LABELS[particle_type][region_num]}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 2:
                 title = (
-                    f"DC Region {region_num}, {label}\n"
+                    f"DC Region {region_num}, {label}, {PARTICLE_LABELS[particle_type][region_num]}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 3:
                 title = (
-                    f"DC Region {region_num}, {label}\n"
+                    f"DC Region {region_num}, {label}, {PARTICLE_LABELS[particle_type][region_num]}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
@@ -402,7 +439,7 @@ def fit_edges_vs_theta(
     )
     axs[0].set_xlabel("$\\theta$ (deg.)")
     axs[0].set_ylabel("Fit edge value")
-    axs[0].set_title("Region 1")
+    axs[0].set_title(f"Region 1: {PARTICLE_LABELS[particle_type][1]}")
     axs[0].set_xlim(5, 35)
 
     popt, _ = curve_fit(
@@ -428,7 +465,7 @@ def fit_edges_vs_theta(
     )
     axs[1].set_xlabel("$\\theta$ (deg.)")
     axs[1].set_ylabel("Fit edge value")
-    axs[1].set_title("Region 2")
+    axs[1].set_title(f"Region 2: {PARTICLE_LABELS[particle_type][2]}")
     axs[1].set_xlim(5, 35)
 
     popt, _ = curve_fit(
@@ -451,7 +488,7 @@ def fit_edges_vs_theta(
     )
     axs[2].set_xlabel("$\\theta$ (deg.)")
     axs[2].set_ylabel("Fit edge value")
-    axs[2].set_title("Region 3")
+    axs[2].set_title(f"Region 3: {PARTICLE_LABELS[particle_type][3]}")
     axs[2].set_xlim(5, 35)
 
     popt, _ = curve_fit(
@@ -484,7 +521,7 @@ if __name__ == "__main__":
 
     njobs = max(1, min(flags.njobs, len(input_files)))
     with ProcessPoolExecutor(max_workers=njobs) as executor:
-        futures = {executor.submit(compute_histograms, f): f for f in input_files}
+        futures = {executor.submit(compute_histograms, f, flags.particles): f for f in input_files}
         for future in as_completed(futures):
             input_file = futures[future]
             try:
@@ -502,7 +539,12 @@ if __name__ == "__main__":
     os.makedirs(flags.output_directory, exist_ok=True)
 
     title = flags.title
-    plot_histograms(accumulated, flags.output_directory, title=flags.title)
+    plot_histograms(
+        accumulated,
+        flags.output_directory,
+        title=flags.title,
+        particle_type=flags.particles,
+    )
 
     print("DOING THETA SLICES")
     if flags.per_sector:
@@ -518,6 +560,7 @@ if __name__ == "__main__":
                     log_derivative=flags.log_derivative,
                     sectors=[sector],
                     label=f"Sector {sector}",
+                    particle_type=flags.particles,
                 )
             )
     else:
@@ -527,6 +570,7 @@ if __name__ == "__main__":
             theta_slice_width=flags.theta_slice_width,
             min_entries=flags.min_entries,
             log_derivative=flags.log_derivative,
+            particle_type=flags.particles,
         )
 
     plot_histograms(
@@ -536,4 +580,5 @@ if __name__ == "__main__":
         fit_values=constant_values,
         title=flags.title,
         per_sector=flags.per_sector,
+        particle_type=flags.particles,
     )
