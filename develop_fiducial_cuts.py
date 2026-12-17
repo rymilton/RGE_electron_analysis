@@ -426,7 +426,7 @@ def fit_edges_vs_theta(
             gaussian_mean = _fit_edge(
                 counts, edge_centers, title, save_path, log_derivative
             )
-            if gaussian_mean is not None:
+            if not np.isnan(gaussian_mean):
                 gaussian_mean_theta.append([gaussian_mean, (lo + hi) / 2])
         gaussian_means_per_region.append(np.array(gaussian_mean_theta))
 
