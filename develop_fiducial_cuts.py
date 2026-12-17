@@ -103,32 +103,43 @@ def parse_arguments():
         choices=["electrons", "pions", "hadrons"],
         help="Which particles to use: electrons, pions, or all hadrons",
     )
+    parser.add_argument(
+        "--pcal_cuts",
+        action="store_true",
+        help="Only use tracks with PCAL_V > 9 and PCAL_W > 9",
+    )
     flags = parser.parse_args()
     return flags
 
 
-def select_particles(particles, particle_type, region_num):
+def select_particles(particles, particle_type, region_num, pcal_cuts=False):
     """
     Track mask for the chosen particle type in a DC region.
     electrons: pid 11 in every region.
     pions / hadrons: positive in region 1, both charges in region 2, negative in region 3.
     hadrons excludes leptons (e, mu) and unidentified tracks (pid 0).
+    pcal_cuts: also require PCAL_V > 9 and PCAL_W > 9.
     """
     pid = particles["pid"]
     if particle_type == "electrons":
-        return pid == 11
-    if particle_type == "pions":
-        selected = (pid == 211) | (pid == -211)
+        selected = pid == 11
     else:
-        selected = (abs(pid) != 11) & (abs(pid) != 13) & (pid != 0)
-    if region_num == 1:
-        return (selected) & (particles["charge"] > 0)
-    if region_num == 3:
-        return (selected) & (particles["charge"] < 0)
+        if particle_type == "pions":
+            selected = (pid == 211) | (pid == -211)
+        else:
+            selected = (abs(pid) != 11) & (abs(pid) != 13) & (pid != 0)
+        if region_num == 1:
+            selected = (selected) & (particles["charge"] > 0)
+        elif region_num == 3:
+            selected = (selected) & (particles["charge"] < 0)
+    if pcal_cuts:
+        selected = (
+            (selected) & (particles["PCAL_V"] > 9) & (particles["PCAL_W"] > 9)
+        )
     return selected
 
 
-def compute_histograms(input_file, particle_type="electrons"):
+def compute_histograms(input_file, particle_type="electrons", pcal_cuts=False):
     """
     Worker function: reads one file and returns the 2D histogram counts
     (theta vs. edge) for each (sector, region), to be summed in the main process.
@@ -152,6 +163,8 @@ def compute_histograms(input_file, particle_type="electrons"):
                 "DC_region3_z",
                 "sector",
                 "status",
+                "PCAL_V",
+                "PCAL_W",
                 "has_trigger_electron",
             ]
         )
@@ -175,7 +188,7 @@ def compute_histograms(input_file, particle_type="electrons"):
         for region_num in REGIONS:
             mask = (
                 (particles["sector"] == sector)
-                & (select_particles(particles, particle_type, region_num))
+                & (select_particles(particles, particle_type, region_num, pcal_cuts))
                 & (particles[f"DC_region{region_num}_edge"] > -9999)
             )
             selected = particles[mask]
@@ -521,7 +534,7 @@ if __name__ == "__main__":
 
     njobs = max(1, min(flags.njobs, len(input_files)))
     with ProcessPoolExecutor(max_workers=njobs) as executor:
-        futures = {executor.submit(compute_histograms, f, flags.particles): f for f in input_files}
+        futures = {executor.submit(compute_histograms, f, flags.particles, flags.pcal_cuts): f for f in input_files}
         for future in as_completed(futures):
             input_file = futures[future]
             try:
@@ -539,10 +552,14 @@ if __name__ == "__main__":
     os.makedirs(flags.output_directory, exist_ok=True)
 
     title = flags.title
+    # Added to the plot titles when the PCAL cuts are applied
+    cut_label = ""
+    if flags.pcal_cuts:
+        cut_label = ", PCAL V, W > 9 cm"
     plot_histograms(
         accumulated,
         flags.output_directory,
-        title=flags.title,
+        title=flags.title + cut_label,
         particle_type=flags.particles,
     )
 
@@ -559,7 +576,7 @@ if __name__ == "__main__":
                     min_entries=flags.min_entries,
                     log_derivative=flags.log_derivative,
                     sectors=[sector],
-                    label=f"Sector {sector}",
+                    label=f"Sector {sector}{cut_label}",
                     particle_type=flags.particles,
                 )
             )
@@ -570,6 +587,7 @@ if __name__ == "__main__":
             theta_slice_width=flags.theta_slice_width,
             min_entries=flags.min_entries,
             log_derivative=flags.log_derivative,
+            label=f"All sectors{cut_label}",
             particle_type=flags.particles,
         )
 
@@ -578,7 +596,7 @@ if __name__ == "__main__":
         flags.output_directory,
         fitted_gaussian_values=gaussian_means_per_region,
         fit_values=constant_values,
-        title=flags.title,
+        title=flags.title + cut_label,
         per_sector=flags.per_sector,
         particle_type=flags.particles,
     )
