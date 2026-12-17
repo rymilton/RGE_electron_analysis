@@ -171,96 +171,42 @@ def plot_histograms(
     fit_values=None,
     title=None,
 ):
-    """theta vs. edge 2D histograms, one figure per sector with 3 region panels."""
-    for sector in SECTORS:
+    """theta vs. edge 2D histograms with 3 region panels: one figure per sector, plus one for all sectors."""
+    sector_groups = {f"Sector {sector}": [sector] for sector in SECTORS}
+    sector_groups["All sectors"] = list(SECTORS)
+
+    for label, sectors in sector_groups.items():
         fig, axs = plt.subplots(1, 3, figsize=(24, 8))
-        axs = axs.flatten()
         for region_num in REGIONS:
-            counts = accumulated[sector][region_num]
-            edge_bins = REGION_EDGE_BINS[region_num]
-            mesh = axs[region_num - 1].pcolormesh(
+            ax = axs[region_num - 1]
+            counts = sum(accumulated[sector][region_num] for sector in sectors)
+            mesh = ax.pcolormesh(
                 THETA_BINS,
-                edge_bins,
+                REGION_EDGE_BINS[region_num],
                 counts.T,
                 norm=colors.LogNorm(),
             )
-            fig.colorbar(mesh, ax=axs[region_num - 1])
-            axs[region_num - 1].set_xlabel("$\\theta$ (deg.)")
-            axs[region_num - 1].set_ylabel("Edge (cm)")
-            axs[region_num - 1].set_title(f"DC Region {region_num}")
+            fig.colorbar(mesh, ax=ax)
+            ax.set_xlabel("$\\theta$ (deg.)")
+            ax.set_ylabel("Edge (cm)")
+            ax.set_title(f"DC Region {region_num}")
             if fitted_gaussian_values is not None:
-                edge_centers = (THETA_BINS[1:] + THETA_BINS[:-1]) / 2
-                axs[region_num - 1].scatter(
-                    fitted_gaussian_values[region_num - 1][:, 1],
-                    fitted_gaussian_values[region_num - 1][:, 0],
-                    label="Edge means",
+                _draw_edge_means_and_cut(
+                    ax,
+                    fitted_gaussian_values[region_num - 1],
+                    fit_values[region_num - 1][0],
                 )
-                axs[region_num - 1].hlines(
-                    y=fit_values[region_num - 1],
-                    xmin=0,
-                    xmax=45,
-                    label=f"Cut value {round(fit_values[region_num-1][0],1)} cm",
-                )
-                axs[region_num - 1].legend(loc="upper left", fontsize=14)
 
         if title is not None:
-            plt.suptitle(title + f"\n Sector {sector}", y=0.96)
+            plt.suptitle(title + f"\n {label}", y=0.96)
         plt.tight_layout()
-        plot_title = f"DC_edge_theta_sector{sector}.png"
-        if fitted_gaussian_values is not None:
-            plot_title = f"DC_edge_theta_sector{sector}_withfits.png"
+        suffix = "_withfits" if fitted_gaussian_values is not None else ""
+        file_label = label.lower().replace(" ", "")
         plt.savefig(
-            os.path.join(output_directory, plot_title),
+            os.path.join(output_directory, f"DC_edge_theta_{file_label}{suffix}.png"),
             bbox_inches="tight",
         )
         plt.close()
-
-
-def plot_histograms_combined(
-    accumulated,
-    output_directory,
-    fitted_gaussian_values=None,
-    fit_values=None,
-    title=None,
-):
-    """theta vs. edge 2D histogram summed over all sectors, single figure with 3 region panels."""
-    fig, axs = plt.subplots(1, 3, figsize=(24, 8))
-    axs = axs.flatten()
-    for region_num in REGIONS:
-        counts = sum(accumulated[sector][region_num] for sector in SECTORS)
-        edge_bins = REGION_EDGE_BINS[region_num]
-        mesh = axs[region_num - 1].pcolormesh(
-            THETA_BINS,
-            edge_bins,
-            counts.T,
-            norm=colors.LogNorm(),
-        )
-        fig.colorbar(mesh, ax=axs[region_num - 1])
-        axs[region_num - 1].set_xlabel("$\\theta$ (deg.)")
-        axs[region_num - 1].set_ylabel("Edge (cm)")
-        axs[region_num - 1].set_title(f"DC Region {region_num}")
-        if fitted_gaussian_values is not None:
-            axs[region_num - 1].scatter(
-                fitted_gaussian_values[region_num - 1][:, 1],
-                fitted_gaussian_values[region_num - 1][:, 0],
-                label="Edge means",
-            )
-            axs[region_num - 1].hlines(
-                y=fit_values[region_num - 1],
-                xmin=0,
-                xmax=45,
-                label=f"Cut value {round(fit_values[region_num - 1][0], 1)} cm",
-            )
-            axs[region_num - 1].legend(loc="upper left", fontsize=14)
-
-    if title is not None:
-        plt.suptitle(title, y=0.96)
-    plt.tight_layout()
-    plot_title = "DC_edge_theta_allsectors.png"
-    if fitted_gaussian_values is not None:
-        plot_title = "DC_edge_theta_allsectors_withfits.png"
-    plt.savefig(os.path.join(output_directory, plot_title), bbox_inches="tight")
-    plt.close()
 
 
 def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
@@ -531,9 +477,6 @@ if __name__ == "__main__":
 
     title = flags.title
     plot_histograms(accumulated, flags.output_directory, title=flags.title)
-    plot_histograms_combined(
-        accumulated, flags.output_directory, title=flags.title + "\n All sectors"
-    )
 
     print("DOING THETA SLICES")
     gaussian_means_per_region, constant_values = (
@@ -551,11 +494,4 @@ if __name__ == "__main__":
         fitted_gaussian_values=gaussian_means_per_region,
         fit_values=constant_values,
         title=flags.title,
-    )
-    plot_histograms_combined(
-        accumulated,
-        flags.output_directory,
-        fitted_gaussian_values=gaussian_means_per_region,
-        fit_values=constant_values,
-        title=flags.title + "\n All sectors",
     )
