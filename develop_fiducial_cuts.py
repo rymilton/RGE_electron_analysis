@@ -362,12 +362,6 @@ def fit_edges_vs_theta(
             idx_hi = np.searchsorted(THETA_BINS, hi)
             if idx_hi <= idx_lo:
                 continue
-            if region_num == 1 and lo < 7:
-                continue
-            if region_num == 2 and lo < 9:
-                continue
-            if region_num == 3 and (lo < 7 or hi > 25):
-                continue
             counts = counts_2d[idx_lo:idx_hi, :].sum(axis=0)
             entries = int(counts.sum())
             if entries < min_entries:
@@ -395,12 +389,7 @@ def fit_edges_vs_theta(
             gaussian_mean = _fit_edge(
                 counts, edge_centers, title, save_path, log_derivative
             )
-            if (
-                gaussian_mean is not None
-                and gaussian_mean < 20
-                and (lo + hi) / 2 < 35
-                and (lo + hi) / 2 > 5
-            ):
+            if gaussian_mean is not None:
                 gaussian_mean_theta.append([gaussian_mean, (lo + hi) / 2])
         gaussian_means_per_region.append(np.array(gaussian_mean_theta))
 
