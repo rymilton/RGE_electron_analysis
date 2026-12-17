@@ -5,7 +5,6 @@ import argparse
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
-from scipy.signal import savgol_filter
 import matplotlib.pyplot as plt
 import matplotlib.colors as colors
 import mplhep as hep
@@ -71,13 +70,13 @@ def parse_arguments():
     parser.add_argument(
         "--theta_slice_width",
         default=1,
-        help="Width (in degrees) of each theta slice for the edge-count diagnostic plots",
+        help="Width (in degrees) of each theta slice for the edge fits",
         type=float,
     )
     parser.add_argument(
         "--min_entries",
         default=50,
-        help="Skip diagnostic plots for theta slices with fewer than this many entries",
+        help="Skip theta slices with fewer than this many entries",
         type=int,
     )
     flags = parser.parse_args()
@@ -164,6 +163,13 @@ def make_empty_accumulator():
     }
 
 
+def _draw_edge_means_and_cut(ax, edge_means_theta, cut_value):
+    """Overlay the per-theta-slice edge means and the cut value."""
+    ax.scatter(edge_means_theta[:, 1], edge_means_theta[:, 0], label="Edge means")
+    ax.hlines(y=cut_value, xmin=0, xmax=45, label=f"Cut value {cut_value:.1f} cm")
+    ax.legend(loc="upper left", fontsize=14)
+
+
 def plot_histograms(
     accumulated,
     output_directory,
@@ -209,14 +215,11 @@ def plot_histograms(
         plt.close()
 
 
-def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
-    """Shared 3-panel plotting logic: raw+smoothed counts, log(counts), derivative."""
-    window_length = min(11, len(counts) - 1)
-    if window_length % 2 == 0:
-        window_length -= 1
-    window_length = max(window_length, 3)
-    smoothed = savgol_filter(counts, window_length=window_length, polyorder=3)
-
+def _fit_edge(counts, edge_centers, title, save_path):
+    """
+    Plot the edge counts and their derivative, and fit a Gaussian to the highest
+    peak of the derivative below 8 cm. Returns the fitted edge (nan if the fit fails).
+    """
     with np.errstate(divide="ignore"):
         log_counts = np.where(counts > 0, np.log(counts), np.nan)
 
@@ -225,14 +228,12 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
     mask = edge_centers < 20
     edge_centers = edge_centers[mask]
     counts = counts[mask]
-    smoothed = smoothed[mask]
     log_counts = log_counts[mask]
     deriv = deriv[mask]
 
     fig, axs = plt.subplots(2, 1, figsize=(8, 12), sharex=True)
 
     axs[0].step(edge_centers, counts, where="mid", color="tab:blue")
-    # axs[0].plot(edge_centers, smoothed, color="tab:orange")
     axs[0].set_ylabel("edge counts")
     axs[0].set_title(title)
     axs[0].set_yscale("log")
@@ -293,15 +294,14 @@ def _make_edge_diagnostic_figure(counts, edge_centers, title, save_path):
         return np.nan
 
 
-def plot_edge_count_diagnostics_theta_sliced(
+def fit_edges_vs_theta(
     accumulated, output_directory, theta_slice_width=1.0, min_entries=50
 ):
     """
     For each (region, theta slice), sum the relevant rows of the 2D
     theta-vs-edge histogram (combined across all sectors) to get a 1D
-    edge-count histogram for that slice, then plot the same 3-panel
-    diagnostic (raw+smoothed counts, log(counts), derivative) as the
-    theta-integrated version, but per slice.
+    edge-count histogram for that slice, then fit its edge. The cut for
+    each region is a constant fit to those edges vs. theta.
     """
     theta_slice_edges = np.arange(0, THETA_BINS[-1] + 1e-9, theta_slice_width)
 
@@ -355,7 +355,7 @@ def plot_edge_count_diagnostics_theta_sliced(
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
-            gaussian_mean = _make_edge_diagnostic_figure(
+            gaussian_mean = _fit_edge(
                 counts, edge_centers, title, save_path
             )
             if (
@@ -480,7 +480,7 @@ if __name__ == "__main__":
 
     print("DOING THETA SLICES")
     gaussian_means_per_region, constant_values = (
-        plot_edge_count_diagnostics_theta_sliced(
+        fit_edges_vs_theta(
             accumulated,
             flags.output_directory,
             theta_slice_width=flags.theta_slice_width,
