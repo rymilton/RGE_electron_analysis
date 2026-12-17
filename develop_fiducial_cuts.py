@@ -112,6 +112,8 @@ def compute_histograms(input_file):
             ]
         )
     particles = particles[particles["has_trigger_electron"]]
+    # Drop the per-event field so per-track masks can be applied to everything at once
+    particles = particles[[f for f in particles.fields if f != "has_trigger_electron"]]
     electrons = particles[particles["pid"] == 11]
 
     def get_DC_theta(DC_x, DC_y, DC_z):
