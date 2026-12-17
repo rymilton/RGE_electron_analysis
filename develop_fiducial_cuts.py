@@ -243,8 +243,7 @@ def _fit_edge(counts, edge_centers, title, save_path):
     axs[1].set_ylabel("d N / d edge")
     axs[1].set_xlabel("edge (cm)")
 
-    # Only search for peak where x < 10
-    peak_mask = edge_centers < 8
+    peak_mask = edge_centers > 0
 
     max_deriv_index = np.argmax(deriv[peak_mask])
 
@@ -358,9 +357,7 @@ def fit_edges_vs_theta(
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
-            gaussian_mean = _fit_edge(
-                counts, edge_centers, title, save_path
-            )
+            gaussian_mean = _fit_edge(counts, edge_centers, title, save_path)
             if (
                 gaussian_mean is not None
                 and gaussian_mean < 20
@@ -482,13 +479,11 @@ if __name__ == "__main__":
     plot_histograms(accumulated, flags.output_directory, title=flags.title)
 
     print("DOING THETA SLICES")
-    gaussian_means_per_region, constant_values = (
-        fit_edges_vs_theta(
-            accumulated,
-            flags.output_directory,
-            theta_slice_width=flags.theta_slice_width,
-            min_entries=flags.min_entries,
-        )
+    gaussian_means_per_region, constant_values = fit_edges_vs_theta(
+        accumulated,
+        flags.output_directory,
+        theta_slice_width=flags.theta_slice_width,
+        min_entries=flags.min_entries,
     )
 
     plot_histograms(
