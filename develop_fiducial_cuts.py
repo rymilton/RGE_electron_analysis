@@ -58,7 +58,7 @@ def parse_arguments():
     )
     parser.add_argument(
         "--title",
-        default="RG-E LD2+C: 20030 Pass 1",
+        default="RG-E LD2+C: 20150 Pass 1",
         help="Plot title",
         type=str,
     )
