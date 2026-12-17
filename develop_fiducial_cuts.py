@@ -113,9 +113,10 @@ def compute_histograms(input_file):
         )
     particles = particles[particles["has_trigger_electron"]]
     electrons = particles[particles["pid"] == 11]
-    get_DC_theta = lambda DC_x, DC_y, DC_z: np.degrees(
-        np.arccos(DC_z / np.sqrt(DC_x**2 + DC_y**2 + DC_z**2))
-    )
+
+    def get_DC_theta(DC_x, DC_y, DC_z):
+        return np.degrees(np.arccos(DC_z / np.sqrt(DC_x**2 + DC_y**2 + DC_z**2)))
+
     for i in range(1, 4):
         electrons[f"DC_region{i}_theta"] = get_DC_theta(
             electrons[f"DC_region{i}_x"],
