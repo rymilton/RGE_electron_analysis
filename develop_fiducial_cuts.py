@@ -85,6 +85,11 @@ def parse_arguments():
         action="store_true",
         help="Fit the derivative of log(counts) instead of the derivative of counts",
     )
+    parser.add_argument(
+        "--per_sector",
+        action="store_true",
+        help="Fit a separate cut for each sector instead of one cut for all sectors combined",
+    )
     flags = parser.parse_args()
     return flags
 
@@ -182,12 +187,18 @@ def plot_histograms(
     fitted_gaussian_values=None,
     fit_values=None,
     title=None,
+    per_sector=False,
 ):
-    """theta vs. edge 2D histograms with 3 region panels: one figure per sector, plus one for all sectors."""
+    """
+    theta vs. edge 2D histograms with 3 region panels: one figure per sector, plus one for all sectors.
+    With per_sector, the fits are dicts keyed by sector and each sector figure shows its own cut.
+    """
     sector_groups = {f"Sector {sector}": [sector] for sector in SECTORS}
     sector_groups["All sectors"] = list(SECTORS)
 
     for label, sectors in sector_groups.items():
+        if per_sector and fitted_gaussian_values is not None and len(sectors) > 1:
+            continue  # no combined cut when fitting per sector
         fig, axs = plt.subplots(1, 3, figsize=(24, 8))
         for region_num in REGIONS:
             ax = axs[region_num - 1]
@@ -203,10 +214,15 @@ def plot_histograms(
             ax.set_ylabel("Edge (cm)")
             ax.set_title(f"DC Region {region_num}")
             if fitted_gaussian_values is not None:
+                means = fitted_gaussian_values
+                cuts = fit_values
+                if per_sector:
+                    means = fitted_gaussian_values[sectors[0]]
+                    cuts = fit_values[sectors[0]]
                 _draw_edge_means_and_cut(
                     ax,
-                    fitted_gaussian_values[region_num - 1],
-                    fit_values[region_num - 1][0],
+                    means[region_num - 1],
+                    cuts[region_num - 1][0],
                 )
 
         if title is not None:
@@ -311,10 +327,12 @@ def fit_edges_vs_theta(
     theta_slice_width=1.0,
     min_entries=50,
     log_derivative=False,
+    sectors=SECTORS,
+    label="All sectors",
 ):
     """
     For each (region, theta slice), sum the relevant rows of the 2D
-    theta-vs-edge histogram (combined across all sectors) to get a 1D
+    theta-vs-edge histogram (combined across the given sectors) to get a 1D
     edge-count histogram for that slice, then fit its edge. The cut for
     each region is a constant fit to those edges vs. theta.
     """
@@ -328,8 +346,10 @@ def fit_edges_vs_theta(
         edge_bins = REGION_EDGE_BINS[region_num]
         edge_centers = 0.5 * (edge_bins[:-1] + edge_bins[1:])
 
-        # combine all sectors into one 2D histogram for this region
-        counts_2d = sum(accumulated[sector][region_num] for sector in SECTORS)
+        # combine the given sectors into one 2D histogram for this region.
+        # With --per_sector, sectors is a single sector (e.g. [3]), so this is
+        # just that sector's histogram; otherwise it adds all six together.
+        counts_2d = sum(accumulated[sector][region_num] for sector in sectors)
 
         out_dir = os.path.join(output_directory, f"region{region_num}")
         os.makedirs(out_dir, exist_ok=True)
@@ -354,21 +374,21 @@ def fit_edges_vs_theta(
                 continue
 
             title = (
-                f"DC Region {region_num}, all sectors\n" f"theta [{lo:g}, {hi:g}) deg"
+                f"DC Region {region_num}, {label}\n" f"theta [{lo:g}, {hi:g}) deg"
             )
             if region_num == 1:
                 title = (
-                    f"DC Region {region_num}, all sectors\n"
+                    f"DC Region {region_num}, {label}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 2:
                 title = (
-                    f"DC Region {region_num}, all sectors\n"
+                    f"DC Region {region_num}, {label}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             elif region_num == 3:
                 title = (
-                    f"DC Region {region_num}, all sectors\n"
+                    f"DC Region {region_num}, {label}\n"
                     f"theta [{lo:g}, {hi:g}) deg"
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
@@ -460,9 +480,9 @@ def fit_edges_vs_theta(
     )
     constant_fit_values.append([*popt])
 
-    plt.suptitle("All sectors")
+    plt.suptitle(label)
     plt.tight_layout()
-    plt.savefig("./DC_fitted_edges.png")
+    plt.savefig(os.path.join(output_directory, "DC_fitted_edges.png"))
 
     return gaussian_means_per_region, constant_fit_values
 
@@ -496,13 +516,29 @@ if __name__ == "__main__":
     plot_histograms(accumulated, flags.output_directory, title=flags.title)
 
     print("DOING THETA SLICES")
-    gaussian_means_per_region, constant_values = fit_edges_vs_theta(
-        accumulated,
-        flags.output_directory,
-        theta_slice_width=flags.theta_slice_width,
-        min_entries=flags.min_entries,
-        log_derivative=flags.log_derivative,
-    )
+    if flags.per_sector:
+        gaussian_means_per_region, constant_values = {}, {}
+        for sector in SECTORS:
+            sector_directory = os.path.join(flags.output_directory, f"sector{sector}")
+            gaussian_means_per_region[sector], constant_values[sector] = (
+                fit_edges_vs_theta(
+                    accumulated,
+                    sector_directory,
+                    theta_slice_width=flags.theta_slice_width,
+                    min_entries=flags.min_entries,
+                    log_derivative=flags.log_derivative,
+                    sectors=[sector],
+                    label=f"Sector {sector}",
+                )
+            )
+    else:
+        gaussian_means_per_region, constant_values = fit_edges_vs_theta(
+            accumulated,
+            flags.output_directory,
+            theta_slice_width=flags.theta_slice_width,
+            min_entries=flags.min_entries,
+            log_derivative=flags.log_derivative,
+        )
 
     plot_histograms(
         accumulated,
@@ -510,4 +546,5 @@ if __name__ == "__main__":
         fitted_gaussian_values=gaussian_means_per_region,
         fit_values=constant_values,
         title=flags.title,
+        per_sector=flags.per_sector,
     )
