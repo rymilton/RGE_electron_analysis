@@ -713,17 +713,18 @@ if __name__ == "__main__":
         print(line)
         report_lines.append(line)
 
-    report("DC edge cut values (keep edge > cut), in cm:")
     cut_groups = (
         [(f"Sector {sector}", sector) for sector in SECTORS]
         if flags.per_sector
         else [("All sectors", SECTORS[0])]
     )
+    report("DC edge cut values from Gaussian mean, keep edge > cut, in cm:")
     for group_label, sector in cut_groups:
+        sector_cuts = constant_values[sector] if flags.per_sector else constant_values
         report(
             f"  {group_label}: "
             + ", ".join(
-                f"Region {region_num}: {edge_cuts[sector][region_num]:.2f}"
+                f"Region {region_num}: {sector_cuts[region_num - 1]:.2f}"
                 for region_num in REGIONS
             )
         )
@@ -786,23 +787,28 @@ if __name__ == "__main__":
     # All percentages are relative to the electrons before any PCAL or DC cuts
     total = counts["without PCAL cuts"]["electrons"]
     no_pcal = counts["without PCAL cuts"]
+    def percent_and_count(n):
+        return f"{100 * n / total:.2f}% ({n} electrons)"
+
     report(f"Electrons lost to the DC edge cuts, without PCAL cuts ({total} electrons):")
+    report(f"  Before DC cuts: {total} electrons")
     for region_num in REGIONS:
-        report(f"  Region {region_num}: {100 * no_pcal[region_num] / total:.2f}%")
-    report(f"  Total: {100 * no_pcal['all regions'] / total:.2f}%")
+        report(f"  Region {region_num}: {percent_and_count(no_pcal[region_num])}")
+    report(f"  Total: {percent_and_count(no_pcal['all regions'])}")
+    report(f"  After DC cuts: {percent_and_count(total - no_pcal['all regions'])}")
 
     with_pcal = counts["with PCAL cuts"]
     report(f"With PCAL cuts, as a fraction of all {total} electrons:")
-    report(f"  Left after PCAL cuts: {100 * with_pcal['electrons'] / total:.2f}%")
+    report(f"  Left after PCAL cuts: {percent_and_count(with_pcal['electrons'])}")
     for region_num in REGIONS:
         report(
             f"  Removed by DC region {region_num} cut: "
-            f"{100 * with_pcal[region_num] / total:.2f}%"
+            f"{percent_and_count(with_pcal[region_num])}"
         )
-    report(f"  Removed by DC cuts (any region): {100 * with_pcal['all regions'] / total:.2f}%")
+    report(f"  Removed by DC cuts (any region): {percent_and_count(with_pcal['all regions'])}")
     report(
         f"  Left after PCAL and DC cuts: "
-        f"{100 * (with_pcal['electrons'] - with_pcal['all regions']) / total:.2f}%"
+        f"{percent_and_count(with_pcal['electrons'] - with_pcal['all regions'])}"
     )
 
     results_path = os.path.join(flags.output_directory, "fiducial_cut_results.txt")
