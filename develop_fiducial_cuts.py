@@ -227,9 +227,20 @@ def make_empty_accumulator():
 
 
 def _draw_edge_means_and_cut(ax, edge_means_theta, cut_value):
-    """Overlay the per-theta-slice edge means and the cut value."""
-    ax.scatter(edge_means_theta[:, 1], edge_means_theta[:, 0], label="Edge means")
-    ax.hlines(y=cut_value, xmin=0, xmax=45, label=f"Cut value {cut_value:.1f} cm")
+    """
+    Overlay the per-theta-slice edge means and the cut value.
+    edge_means_theta columns: 0 = mean, 1 = theta.
+    """
+    ax.scatter(
+        edge_means_theta[:, 1], edge_means_theta[:, 0], color="tab:blue", label="Edge means"
+    )
+    ax.hlines(
+        y=cut_value,
+        xmin=0,
+        xmax=45,
+        color="tab:blue",
+        label=f"Cut {cut_value:.1f} cm",
+    )
     ax.legend(loc="upper left", fontsize=14)
 
 
@@ -277,7 +288,7 @@ def plot_histograms(
                 _draw_edge_means_and_cut(
                     ax,
                     means[region_num - 1],
-                    cuts[region_num - 1][0],
+                    cuts[region_num - 1],
                 )
 
         if title is not None:
@@ -423,7 +434,7 @@ def fit_edges_vs_theta(
     For each (region, theta slice), sum the relevant rows of the 2D
     theta-vs-edge histogram (combined across the given sectors) to get a 1D
     edge-count histogram for that slice, then fit its edge. The cut for
-    each region is a constant fit to those edges vs. theta.
+    each region is a constant fit to those edge means vs. theta.
     """
     gaussian_means_per_region = []
 
@@ -480,82 +491,36 @@ def fit_edges_vs_theta(
                 gaussian_mean_theta.append([gaussian_mean, (lo + hi) / 2])
         gaussian_means_per_region.append(np.array(gaussian_mean_theta))
 
+    # One cut value per region: constant fit to the edge means vs. theta
     constant_fit_values = []
     fig, axs = plt.subplots(1, 3, figsize=(16, 8))
     axs = axs.flatten()
 
-    axs[0].scatter(
-        gaussian_means_per_region[0][:, 1], gaussian_means_per_region[0][:, 0]
-    )
-    axs[0].set_xlabel("$\\theta$ (deg.)")
-    axs[0].set_ylabel("Fit edge value")
-    axs[0].set_title(f"Region 1: {PARTICLE_LABELS[particle_type][1]}")
-    axs[0].set_xlim(5, 35)
+    for region_num, ax in zip(REGIONS, axs):
+        # columns: 0 = Gaussian mean, 1 = theta
+        slice_fits = gaussian_means_per_region[region_num - 1]
+        theta_vals = slice_fits[:, 1]
 
-    popt, _ = curve_fit(
-        constant_fit,
-        gaussian_means_per_region[0][:, 1],
-        gaussian_means_per_region[0][:, 0],
-        p0=(2),
-    )
+        popt, _ = curve_fit(constant_fit, theta_vals, slice_fits[:, 0], p0=(2))
+        constant_fit_values.append(popt[0])
+        ax.scatter(theta_vals, slice_fits[:, 0], color="tab:blue", label="Mean")
+        ax.plot(
+            theta_vals,
+            np.full(len(theta_vals), popt[0]),
+            color="tab:blue",
+            label=f"Cut {popt[0]:.2f} cm",
+        )
 
-    axs[0].plot(
-        gaussian_means_per_region[0][:, 1],
-        np.ones(len(gaussian_means_per_region[0][:, 1]))
-        * constant_fit(gaussian_means_per_region[0][:, 1], *popt),
-        color="red",
-    )
-    constant_fit_values.append([*popt])
-
-    axs[1].scatter(
-        gaussian_means_per_region[1][:, 1], gaussian_means_per_region[1][:, 0]
-    )
-    axs[1].set_xlabel("$\\theta$ (deg.)")
-    axs[1].set_ylabel("Fit edge value")
-    axs[1].set_title(f"Region 2: {PARTICLE_LABELS[particle_type][2]}")
-    axs[1].set_xlim(5, 35)
-
-    popt, _ = curve_fit(
-        constant_fit,
-        gaussian_means_per_region[1][:, 1],
-        gaussian_means_per_region[1][:, 0],
-        p0=(2),
-    )
-
-    axs[1].plot(
-        gaussian_means_per_region[1][:, 1],
-        np.ones(len(gaussian_means_per_region[1][:, 1]))
-        * constant_fit(gaussian_means_per_region[1][:, 1], *popt),
-        color="red",
-    )
-    constant_fit_values.append([*popt])
-
-    axs[2].scatter(
-        gaussian_means_per_region[2][:, 1], gaussian_means_per_region[2][:, 0]
-    )
-    axs[2].set_xlabel("$\\theta$ (deg.)")
-    axs[2].set_ylabel("Fit edge value")
-    axs[2].set_title(f"Region 3: {PARTICLE_LABELS[particle_type][3]}")
-    axs[2].set_xlim(5, 35)
-
-    popt, _ = curve_fit(
-        constant_fit,
-        gaussian_means_per_region[2][:, 1],
-        gaussian_means_per_region[2][:, 0],
-        p0=(2),
-    )
-
-    axs[2].plot(
-        gaussian_means_per_region[2][:, 1],
-        np.ones(len(gaussian_means_per_region[2][:, 1]))
-        * constant_fit(gaussian_means_per_region[2][:, 1], *popt),
-        color="red",
-    )
-    constant_fit_values.append([*popt])
+        ax.set_xlabel("$\\theta$ (deg.)")
+        ax.set_ylabel("Fit edge value")
+        ax.set_title(f"Region {region_num}: {PARTICLE_LABELS[particle_type][region_num]}")
+        ax.set_xlim(5, 35)
+        ax.legend(loc="upper left", fontsize=12)
 
     plt.suptitle(label)
     plt.tight_layout()
     plt.savefig(os.path.join(output_directory, "DC_fitted_edges.png"))
+    plt.close()
 
     return gaussian_means_per_region, constant_fit_values
 
@@ -738,7 +703,7 @@ if __name__ == "__main__":
     for sector in SECTORS:
         sector_cuts = constant_values[sector] if flags.per_sector else constant_values
         edge_cuts[sector] = {
-            region_num: sector_cuts[region_num - 1][0] for region_num in REGIONS
+            region_num: sector_cuts[region_num - 1] for region_num in REGIONS
         }
 
     # Printed results are also saved to a text file in the output directory
