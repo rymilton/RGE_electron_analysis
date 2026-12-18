@@ -16,11 +16,17 @@ from scipy.special import erf
 # Bin edges defined once at module level so worker processes and the
 # main process agree on binning when combining histograms.
 THETA_BINS = np.linspace(5, 45, 41)  # 1 degree bins
-# 1 mm bins
+# Only theta slices within these ranges (degrees) are fit, for each region
+FIT_THETA_RANGES = {
+    1: (11, 30),
+    2: (11, 30),
+    3: (10, 21),
+}
+# 2 mm bins for regions 1 and 2, 3 mm bins for region 3
 REGION_EDGE_BINS = {
-    1: np.linspace(0, 50, 501),
-    2: np.linspace(0, 80, 801),
-    3: np.linspace(0, 125, 1251),
+    1: np.linspace(0, 50, 251),
+    2: np.linspace(0, 80, 401),
+    3: np.linspace(0, 126, 421),
 }
 SECTORS = range(1, 7)
 REGIONS = range(1, 4)
@@ -391,13 +397,11 @@ def fit_edges_vs_theta(
     edge-count histogram for that slice, then fit its edge. The cut for
     each region is a constant fit to those edges vs. theta.
     """
-    theta_slice_edges = np.arange(
-        THETA_BINS[0], THETA_BINS[-1] + 1e-9, theta_slice_width
-    )
-
     gaussian_means_per_region = []
 
     for region_num in REGIONS:
+        theta_min, theta_max = FIT_THETA_RANGES[region_num]
+        theta_slice_edges = np.arange(theta_min, theta_max + 1e-9, theta_slice_width)
         edge_bins = REGION_EDGE_BINS[region_num]
         edge_centers = 0.5 * (edge_bins[:-1] + edge_bins[1:])
 
