@@ -294,8 +294,9 @@ def plot_histograms(
 
 def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
     """
-    Plot the edge counts and their derivative, and fit a Gaussian to the highest
-    peak of the derivative below 8 cm. Returns the fitted edge (nan if the fit fails).
+    Plot the edge counts and their derivative (up to 20 cm), and fit a Gaussian to
+    the highest peak of the derivative below 10 cm. Returns the Gaussian mean
+    (nan if the fit fails).
     """
     with np.errstate(divide="ignore"):
         log_counts = np.where(counts > 0, np.log(counts), np.nan)
@@ -305,7 +306,13 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
     else:
         deriv = np.gradient(counts, edge_centers)
 
-    mask = edge_centers < 20
+    # Edges below 20 cm are plotted; the peak search and Gaussian fit only use
+    # edges below 10 cm, and the Gaussian mean is bounded to [0, 10] cm
+    plot_edge_max = 20
+    fit_edge_min = 0
+    fit_edge_max = 10
+
+    mask = edge_centers < plot_edge_max
     edge_centers = edge_centers[mask]
     counts = counts[mask]
     log_counts = log_counts[mask]
@@ -325,7 +332,8 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
         axs[1].set_ylabel("d N / d edge")
     axs[1].set_xlabel("edge (cm)")
 
-    peak_mask = edge_centers > 0
+    peak_mask = (edge_centers > fit_edge_min) & (edge_centers < fit_edge_max)
+    axs[1].axvline(fit_edge_max, color="gray", linestyle="dotted", label="fit limit")
 
     # With --log_derivative, a slice with mostly empty bins can be all NaN (log(0))
     if np.all(np.isnan(deriv[peak_mask])):
@@ -337,13 +345,16 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
     peak_derivative = edge_centers[peak_mask][max_deriv_index]
     peak_value = deriv[peak_mask][max_deriv_index]
 
-    # Fit only within +-2 of the peak
-    fit_mask = (edge_centers > peak_derivative - 1) & (
-        edge_centers < peak_derivative + 1
+    # Fit only within +-1 of the peak, and (with --log_derivative) only bins above the count threshold
+    fit_mask = (
+        (edge_centers > peak_derivative - 1)
+        & (edge_centers < peak_derivative + 1)
+        & (peak_mask)
     )
 
     lower_y_lim = np.min(deriv[~np.isnan(deriv)]) * 1.05
-    upper_y_lim = peak_value * 1.05
+    # Show the whole derivative, including any peaks above the fit limit
+    upper_y_lim = np.nanmax(deriv) * 1.05
 
     axs[1].vlines(
         x=peak_derivative,
@@ -366,15 +377,32 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
                 peak_derivative,
                 1,
             ),
+            # Keep the Gaussian mean inside the 0-10 cm fit window
+            bounds=(
+                [-np.inf, fit_edge_min, -np.inf],
+                [np.inf, fit_edge_max, np.inf],
+            ),
         )
 
+        # A mean that ended on a bound means the fit failed to find the peak
+        if np.isclose(popt[1], fit_edge_min, atol=1e-3) or np.isclose(
+            popt[1], fit_edge_max, atol=1e-3
+        ):
+            plt.close()
+            return np.nan
+
+        mean = popt[1]
+
         axs[1].plot(edge_centers, gaus(edge_centers, *popt), color="red")
+        for ax in axs:
+            ax.axvline(mean, color="red", label=f"Mean {mean:.2f} cm")
+        axs[1].legend(loc="upper right", fontsize=14)
 
         plt.tight_layout()
         plt.savefig(save_path, bbox_inches="tight")
         plt.close()
 
-        return popt[1]
+        return mean
 
     except:
         plt.close()
