@@ -99,6 +99,13 @@ def parse_arguments():
         help="Fit the derivative of log(counts) instead of the derivative of counts",
     )
     parser.add_argument(
+        "--log_count_threshold",
+        default=0.05,
+        help="With --log_derivative, only use bins with counts above this fraction "
+        "of the largest bin (below 20 cm) when finding and fitting the peak",
+        type=float,
+    )
+    parser.add_argument(
         "--per_sector",
         action="store_true",
         help="Fit a separate cut for each sector instead of one cut for all sectors combined",
@@ -303,11 +310,20 @@ def plot_histograms(
         plt.close()
 
 
-def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
+def _fit_edge(
+    counts,
+    edge_centers,
+    title,
+    save_path,
+    log_derivative=False,
+    log_count_threshold=0.05,
+):
     """
     Plot the edge counts and their derivative (up to 20 cm), and fit a Gaussian to
     the highest peak of the derivative below 10 cm. Returns the Gaussian mean
     (nan if the fit fails).
+    With log_derivative, bins with fewer counts than log_count_threshold times
+    the largest bin are ignored, since log(N) is noisy at low counts.
     """
     with np.errstate(divide="ignore"):
         log_counts = np.where(counts > 0, np.log(counts), np.nan)
@@ -345,6 +361,17 @@ def _fit_edge(counts, edge_centers, title, save_path, log_derivative=False):
 
     peak_mask = (edge_centers > fit_edge_min) & (edge_centers < fit_edge_max)
     axs[1].axvline(fit_edge_max, color="gray", linestyle="dotted", label="fit limit")
+    if log_derivative:
+        count_threshold = log_count_threshold * np.max(counts)
+        peak_mask = (peak_mask) & (counts >= count_threshold)
+        axs[0].axhline(
+            count_threshold,
+            color="red",
+            linestyle="dashed",
+            alpha=0.5,
+            label=f"{log_count_threshold:g} x max bin",
+        )
+        axs[0].legend(loc="lower right", fontsize=14)
 
     # With --log_derivative, a slice with mostly empty bins can be all NaN (log(0))
     if np.all(np.isnan(deriv[peak_mask])):
@@ -426,6 +453,7 @@ def fit_edges_vs_theta(
     theta_slice_width=1.0,
     min_entries=50,
     log_derivative=False,
+    log_count_threshold=0.05,
     sectors=SECTORS,
     label="All sectors",
     particle_type="electrons",
@@ -485,7 +513,12 @@ def fit_edges_vs_theta(
                 )
             save_path = os.path.join(out_dir, f"theta_{lo:g}_{hi:g}.png")
             gaussian_mean = _fit_edge(
-                counts, edge_centers, title, save_path, log_derivative
+                counts,
+                edge_centers,
+                title,
+                save_path,
+                log_derivative,
+                log_count_threshold,
             )
             if not np.isnan(gaussian_mean):
                 gaussian_mean_theta.append([gaussian_mean, (lo + hi) / 2])
@@ -670,6 +703,7 @@ if __name__ == "__main__":
                     theta_slice_width=flags.theta_slice_width,
                     min_entries=flags.min_entries,
                     log_derivative=flags.log_derivative,
+                    log_count_threshold=flags.log_count_threshold,
                     sectors=[sector],
                     label=f"Sector {sector}{cut_label}",
                     particle_type=flags.particles,
@@ -682,6 +716,7 @@ if __name__ == "__main__":
             theta_slice_width=flags.theta_slice_width,
             min_entries=flags.min_entries,
             log_derivative=flags.log_derivative,
+            log_count_threshold=flags.log_count_threshold,
             label=f"All sectors{cut_label}",
             particle_type=flags.particles,
         )
